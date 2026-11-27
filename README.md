@@ -134,6 +134,34 @@ Qué hacer con cada pendiente según la respuesta:
 | `401` | Conservarlo, volver a iniciar sesión con **el mismo usuario** y reintentar: la dosis se guarda a nombre del token. |
 | `400` o `422` | Error en los datos: no reintentar sin corregirlos. |
 
+### Estado del día: `GET /doses/today`
+
+Devuelve las tomas de hoy del usuario del token, agrupadas por medicamento. "Hoy" va de medianoche a medianoche en la zona horaria enviada en `timeZone` (IANA; por defecto `America/Bogota`). Cuenta las tomas `TAKEN` y `MANUAL`; los intentos `DUPLICATE_WARNING` no.
+
+```bash
+curl 'http://localhost:3000/doses/today?timeZone=America/Bogota' \
+  -H 'Authorization: Bearer <accessToken>'
+```
+
+```json
+{
+  "date": "2026-11-27",
+  "timeZone": "America/Bogota",
+  "medications": [
+    {
+      "medicationName": "Ibuprofeno",
+      "count": 2,
+      "doses": [
+        { "timestamp": "2026-11-27T13:00:00.000Z", "status": "TAKEN" },
+        { "timestamp": "2026-11-28T01:00:00.000Z", "status": "MANUAL" }
+      ]
+    }
+  ]
+}
+```
+
+Sin tomas hoy, `medications` es `[]`. Responde `400` si la zona no es válida y `401` sin token.
+
 ### Día a día
 
 Después de la primera vez, normalmente solo necesitas:

@@ -5,6 +5,8 @@ import {
   HttpCode,
   HttpStatus,
   UseGuards,
+  Get,
+  Query,
 } from '@nestjs/common';
 import {
   CurrentUser,
@@ -23,6 +25,8 @@ import {
   ScanDuplicateResponseDto,
   ScanSuccessResponseDto,
 } from './dto/scan-response.dto';
+import { TodayQueryDto } from './dto/today-query.dto';
+import { TodayResponseDto } from './dto/today-response.dto';
 
 @ApiTags('doses')
 @ApiBearerAuth()
@@ -69,5 +73,22 @@ export class DosesController {
   ) {
     // El dueño de la dosis sale siempre del token, nunca del body
     return this.dosesService.scanDose(user.id, createScanDto);
+  }
+
+  @Get('today')
+  @ApiOperation({ summary: 'Estado del día: tomas de hoy por medicamento' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Veces que se tomó hoy cada medicamento y sus horas. No incluye intentos DUPLICATE_WARNING.',
+    type: TodayResponseDto,
+  })
+  @ApiResponse({ status: 400, description: 'timeZone no es una zona válida.' })
+  @ApiResponse({ status: 401, description: 'No autenticado: falta o es inválido el JWT.' })
+  async getToday(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: TodayQueryDto,
+  ) {
+    return this.dosesService.getToday(user.id, query.timeZone);
   }
 }

@@ -9,11 +9,14 @@ import {
 } from '@nestjs/common';
 import { DoseLog, DoseStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { dayRange } from './day-range';
 import { CreateScanDto } from './dto/create-scan.dto';
 import {
   ScanDuplicateResponseDto,
   ScanSuccessResponseDto,
 } from './dto/scan-response.dto';
+import { DEFAULT_TIME_ZONE } from './dto/today-query.dto';
+import { TodayMedicationDto, TodayResponseDto } from './dto/today-response.dto';
 
 // Ventana en la que un segundo escaneo se considera duplicado (RN-01)
 const DUPLICATE_WINDOW_MS = 60000;
@@ -114,6 +117,40 @@ export class DosesService {
       this.logger.error('Error al procesar el escaneo:', error);
       throw error;
     }
+  }
+
+  // Estado del día: cuántas veces se tomó hoy cada medicamento y a qué horas
+  async getToday(
+    userId: string,
+    timeZone: string = DEFAULT_TIME_ZONE,
+  ): Promise<TodayResponseDto> {
+    const { date, start, end } = dayRange(new Date(Date.now()), timeZone);
+
+    const doses = await this.prisma.doseLog.findMany({
+      where: {
+        userId,
+        // Los intentos rechazados no son tomas
+        status: { not: DoseStatus.DUPLICATE_WARNING },
+        timestamp: { gte: start, lt: end },
+      },
+      orderBy: { timestamp: 'asc' },
+      select: { medicationName: true, timestamp: true, status: true },
+    });
+
+    // Los medicamentos quedan en el orden de su primera toma del día
+    const medications = new Map<string, TodayMedicationDto>();
+    for (const { medicationName, timestamp, status } of doses) {
+      const medication = medications.get(medicationName) ?? {
+        medicationName,
+        count: 0,
+        doses: [],
+      };
+      medication.doses.push({ timestamp, status });
+      medication.count = medication.doses.length;
+      medications.set(medicationName, medication);
+    }
+
+    return { date, timeZone, medications: [...medications.values()] };
   }
 
   private async resolveScan(

@@ -10,6 +10,7 @@ import {
 import { DoseLog, DoseStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { dayRange } from './day-range';
+import { LastDoseResponseDto } from './dto/last-dose-response.dto';
 import { CreateScanDto } from './dto/create-scan.dto';
 import {
   ScanDuplicateResponseDto,
@@ -117,6 +118,29 @@ export class DosesService {
       this.logger.error('Error al procesar el escaneo:', error);
       throw error;
     }
+  }
+
+  // La toma más reciente según la hora en que se hizo, no la de llegada al
+  // servidor: un escaneo offline puede sincronizarse tarde
+  async getLast(userId: string): Promise<LastDoseResponseDto> {
+    const dose = await this.prisma.doseLog.findFirst({
+      where: {
+        userId,
+        // Los intentos rechazados no son tomas
+        status: { not: DoseStatus.DUPLICATE_WARNING },
+      },
+      orderBy: { timestamp: 'desc' },
+      select: { medicationName: true, timestamp: true, status: true },
+    });
+
+    if (!dose) {
+      throw new NotFoundException({
+        status: 'NO_DOSES',
+        message: 'Todavía no hay dosis registradas.',
+      });
+    }
+
+    return dose;
   }
 
   // Estado del día: cuántas veces se tomó hoy cada medicamento y a qué horas

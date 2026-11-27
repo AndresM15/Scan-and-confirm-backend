@@ -25,6 +25,7 @@ import {
   ScanDuplicateResponseDto,
   ScanSuccessResponseDto,
 } from './dto/scan-response.dto';
+import { LastDoseResponseDto } from './dto/last-dose-response.dto';
 import { TodayQueryDto } from './dto/today-query.dto';
 import { TodayResponseDto } from './dto/today-response.dto';
 
@@ -73,6 +74,20 @@ export class DosesController {
   ) {
     // El dueño de la dosis sale siempre del token, nunca del body
     return this.dosesService.scanDose(user.id, createScanDto);
+  }
+
+  @Get('last')
+  @ApiOperation({ summary: 'Última toma registrada del usuario' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Medicamento y hora de la toma más reciente. No considera intentos DUPLICATE_WARNING.',
+    type: LastDoseResponseDto,
+  })
+  @ApiResponse({ status: 401, description: 'No autenticado: falta o es inválido el JWT.' })
+  @ApiResponse({ status: 404, description: 'NO_DOSES: el usuario no tiene tomas.' })
+  async getLast(@CurrentUser() user: AuthenticatedUser) {
+    return this.dosesService.getLast(user.id);
   }
 
   @Get('today')

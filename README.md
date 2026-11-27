@@ -134,6 +134,24 @@ Qué hacer con cada pendiente según la respuesta:
 | `401` | Conservarlo, volver a iniciar sesión con **el mismo usuario** y reintentar: la dosis se guarda a nombre del token. |
 | `400` o `422` | Error en los datos: no reintentar sin corregirlos. |
 
+### Última dosis: `GET /doses/last`
+
+Devuelve la toma más reciente (`TAKEN` o `MANUAL`) del usuario del token, según la hora en que se hizo. Los intentos `DUPLICATE_WARNING` no cuentan.
+
+```bash
+curl http://localhost:3000/doses/last -H 'Authorization: Bearer <accessToken>'
+```
+
+```json
+{
+  "medicationName": "Ibuprofeno",
+  "timestamp": "2026-11-27T13:00:00.000Z",
+  "status": "TAKEN"
+}
+```
+
+Si el usuario no tiene tomas responde `404` `NO_DOSES`; sin token, `401`.
+
 ### Estado del día: `GET /doses/today`
 
 Devuelve las tomas de hoy del usuario del token, agrupadas por medicamento. "Hoy" va de medianoche a medianoche en la zona horaria enviada en `timeZone` (IANA; por defecto `America/Bogota`). Cuenta las tomas `TAKEN` y `MANUAL`; los intentos `DUPLICATE_WARNING` no.

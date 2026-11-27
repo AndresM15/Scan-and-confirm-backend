@@ -87,6 +87,35 @@ Para crear otra cuenta: `POST /auth/register` con `email`, `password` (mínimo 8
 | `401` | Falta el token, no es válido, venció o su usuario ya no existe. |
 | `400` | Falta un dato obligatorio (`nfcTagId` o `medicationName`) o `clientTimestamp` no es válido. |
 
+### Formato de respuesta de `POST /doses/scan`
+
+Las horas van en ISO 8601 (UTC); la app las convierte a la zona horaria del usuario.
+
+`201` (dosis registrada):
+
+```json
+{
+  "id": "10000000-0000-4000-8000-000000000001",
+  "status": "TAKEN",
+  "timestamp": "2026-11-27T13:00:00.000Z",
+  "medicationName": "Ibuprofeno",
+  "nfcTagId": "nfc-tag-001",
+  "userId": "00000000-0000-4000-8000-000000000001"
+}
+```
+
+`409` (doble escaneo). `alertLevel: "RED"` activa la advertencia roja y `lastDoseTimestamp` es la hora de la última toma válida:
+
+```json
+{
+  "status": "DUPLICATE_WARNING",
+  "message": "Advertencia: Escaneo duplicado detectado en menos de 1 minuto",
+  "alertLevel": "RED",
+  "lastDoseTimestamp": "2026-11-27T13:00:00.000Z",
+  "medicationName": "Ibuprofeno"
+}
+```
+
 ### Día a día
 
 Después de la primera vez, normalmente solo necesitas:

@@ -50,9 +50,20 @@ function crearDoseLogEnMemoria(usuarios: string[]) {
 
   return {
     registros,
-    findFirst: jest.fn(async ({ where }: { where?: DoseWhere } = {}) => {
-      return registros.find((r) => cumple(r, where)) ?? null;
-    }),
+    findFirst: jest.fn(
+      async ({
+        where,
+        orderBy,
+      }: { where?: DoseWhere; orderBy?: { timestamp?: 'desc' } } = {}) => {
+        const hallados = registros.filter((r) => cumple(r, where));
+        if (orderBy?.timestamp === 'desc') {
+          hallados.sort(
+            (a, b) => b.timestamp.getTime() - a.timestamp.getTime(),
+          );
+        }
+        return hallados[0] ?? null;
+      },
+    ),
     create: jest.fn(
       async ({ data }: { data: Partial<DoseRecord> & { userId: string } }) => {
         // Igual que PostgreSQL: la llave foránea a User falla con P2003
@@ -238,6 +249,47 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
         .expect(400);
 
       expect(doseLog.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('formato de respuesta (SCRUM-25)', () => {
+    it('201 devuelve exactamente los campos acordados', async () => {
+      const res = await escanear(escaneoValido).expect(201);
+
+      expect(res.body).toEqual({
+        id: expect.any(String),
+        status: 'TAKEN',
+        timestamp: doseLog.registros[0].timestamp.toISOString(),
+        userId: USUARIO_EXISTENTE,
+        ...escaneoValido,
+      });
+    });
+
+    it('409 informa la última toma válida y activa la alerta roja', async () => {
+      const hace = (ms: number) => new Date(Date.now() - ms);
+      const ultimaValida = hace(20000);
+      const base = { userId: USUARIO_EXISTENTE, ...escaneoValido };
+      doseLog.registros.push(
+        { ...base, id: 'antigua', status: 'TAKEN', timestamp: hace(50000) },
+        { ...base, id: 'ultima', status: 'MANUAL', timestamp: ultimaValida },
+        {
+          ...base,
+          id: 'intento',
+          status: 'DUPLICATE_WARNING',
+          timestamp: hace(5000),
+        },
+      );
+
+      const res = await escanear(escaneoValido).expect(409);
+
+      expect(res.body).toEqual({
+        status: 'DUPLICATE_WARNING',
+        message:
+          'Advertencia: Escaneo duplicado detectado en menos de 1 minuto',
+        alertLevel: 'RED',
+        lastDoseTimestamp: ultimaValida.toISOString(),
+        medicationName: escaneoValido.medicationName,
+      });
     });
   });
 

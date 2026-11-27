@@ -9,6 +9,10 @@ import {
 import { DoseStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateScanDto } from './dto/create-scan.dto';
+import {
+  ScanDuplicateResponseDto,
+  ScanSuccessResponseDto,
+} from './dto/scan-response.dto';
 
 // Ventana en la que un segundo escaneo se considera duplicado (RN-01)
 const DUPLICATE_WINDOW_MS = 60000;
@@ -21,7 +25,10 @@ export class DosesService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async scanDose(userId: string, createScanDto: CreateScanDto) {
+  async scanDose(
+    userId: string,
+    createScanDto: CreateScanDto,
+  ): Promise<ScanSuccessResponseDto> {
     const { nfcTagId, medicationName, clientTimestamp } = createScanDto;
 
     // Escaneo hecho sin conexión: se conserva la hora real del dispositivo (RN-03)
@@ -55,6 +62,8 @@ export class DosesService {
           status: { not: DoseStatus.DUPLICATE_WARNING },
           timestamp: timestampFilter,
         },
+        // La más reciente: su hora es la que se informa en el 409
+        orderBy: { timestamp: 'desc' },
       });
 
       // 3. Si encuentra una toma reciente: se deja constancia del intento
@@ -66,18 +75,19 @@ export class DosesService {
           medicationName,
           eventTime,
         });
-        throw new HttpException(
-          {
-            status: 'DUPLICATE_WARNING',
-            message:
-              'Advertencia: Escaneo duplicado detectado en menos de 1 minuto',
-          },
-          HttpStatus.CONFLICT,
-        );
+        const conflict: ScanDuplicateResponseDto = {
+          status: 'DUPLICATE_WARNING',
+          message:
+            'Advertencia: Escaneo duplicado detectado en menos de 1 minuto',
+          alertLevel: 'RED',
+          lastDoseTimestamp: recentDose.timestamp,
+          medicationName: recentDose.medicationName,
+        };
+        throw new HttpException(conflict, HttpStatus.CONFLICT);
       }
 
       // 4. Si pasa la validación (no hay duplicados), creamos el nuevo registro
-      return await this.prisma.doseLog.create({
+      const dose = await this.prisma.doseLog.create({
         data: {
           userId,
           nfcTagId,
@@ -85,6 +95,16 @@ export class DosesService {
           ...(eventTime && { timestamp: eventTime }),
         },
       });
+
+      // Campos explícitos: un cambio en la tabla no altera la respuesta
+      return {
+        id: dose.id,
+        status: dose.status,
+        timestamp: dose.timestamp,
+        medicationName: dose.medicationName,
+        nfcTagId: dose.nfcTagId,
+        userId: dose.userId,
+      };
     } catch (error: any) {
       if (error instanceof HttpException) {
         throw error;

@@ -78,7 +78,11 @@ describe('AppController (e2e)', () => {
   });
 
   it('/doses/scan (POST) responde 409 con el mensaje acordado si hay un duplicado', () => {
-    prismaMock.doseLog.findFirst.mockResolvedValue({ id: 'dose-previa' });
+    prismaMock.doseLog.findFirst.mockResolvedValue({
+      id: 'dose-previa',
+      medicationName: 'Ibuprofeno',
+      timestamp: new Date('2026-11-27T13:00:00.000Z'),
+    });
 
     return escanear({
       nfcTagId: 'nfc-tag-789',
@@ -89,6 +93,9 @@ describe('AppController (e2e)', () => {
         status: 'DUPLICATE_WARNING',
         message:
           'Advertencia: Escaneo duplicado detectado en menos de 1 minuto',
+        alertLevel: 'RED',
+        lastDoseTimestamp: '2026-11-27T13:00:00.000Z',
+        medicationName: 'Ibuprofeno',
       });
   });
 

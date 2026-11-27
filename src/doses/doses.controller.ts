@@ -7,6 +7,10 @@ import { ApiBearerAuth, ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagg
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { DosesService } from './doses.service';
 import { CreateScanDto } from './dto/create-scan.dto';
+import {
+  ScanDuplicateResponseDto,
+  ScanSuccessResponseDto,
+} from './dto/scan-response.dto';
 
 @ApiTags('doses')
 @ApiBearerAuth()
@@ -18,7 +22,11 @@ export class DosesController {
   @Post('scan')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Registra el escaneo NFC de un medicamento' })
-  @ApiResponse({ status: 201, description: 'Dosis registrada exitosamente.' })
+  @ApiResponse({
+    status: 201,
+    description: 'Dosis registrada exitosamente.',
+    type: ScanSuccessResponseDto,
+  })
   @ApiResponse({ status: 401, description: 'No autenticado: falta o es inválido el JWT.' })
   @ApiResponse({
     status: 400,
@@ -31,6 +39,7 @@ export class DosesController {
   })
   @ApiResponse({
     status: 409,
+    type: ScanDuplicateResponseDto,
     description:
       'DUPLICATE_WARNING: Dosis doble detectada en < 1 minuto. El intento se registra con estado DUPLICATE_WARNING y la toma original no se modifica.',
   })

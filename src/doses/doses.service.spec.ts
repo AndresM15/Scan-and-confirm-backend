@@ -71,6 +71,7 @@ describe('DosesService', () => {
           status: { not: 'DUPLICATE_WARNING' },
           timestamp: { gte: expect.any(Date) },
         },
+        orderBy: { timestamp: 'desc' },
       });
       expect(prismaMock.doseLog.create).toHaveBeenCalledWith({
         data: { userId, ...scanDto },
@@ -90,11 +91,12 @@ describe('DosesService', () => {
     });
 
     it('lanza 409 DUPLICATE_WARNING si la misma dosis se escaneó hace menos de 60 segundos', async () => {
+      const previousTime = new Date(Date.now() - 30000);
       prismaMock.doseLog.findFirst.mockResolvedValue({
         id: 'dose-previa',
         userId,
         ...scanDto,
-        timestamp: new Date(Date.now() - 30000),
+        timestamp: previousTime,
         status: 'TAKEN',
       });
 
@@ -108,6 +110,9 @@ describe('DosesService', () => {
         status: 'DUPLICATE_WARNING',
         message:
           'Advertencia: Escaneo duplicado detectado en menos de 1 minuto',
+        alertLevel: 'RED',
+        lastDoseTimestamp: previousTime,
+        medicationName: scanDto.medicationName,
       });
     });
 

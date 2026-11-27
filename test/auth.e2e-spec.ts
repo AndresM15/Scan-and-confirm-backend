@@ -37,6 +37,10 @@ describe('Autenticación (e2e)', () => {
     createDose = jest.fn(async ({ data }) => ({ id: 'dose-1', ...data }));
 
     const prismaMock = {
+      $executeRaw: jest.fn(),
+      $transaction: jest.fn((work: (tx: unknown) => unknown): unknown =>
+        work(prismaMock),
+      ),
       user: {
         findUnique: jest.fn(
           async ({ where }: { where: { id?: string; email?: string } }) =>

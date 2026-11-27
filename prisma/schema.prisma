@@ -26,6 +26,8 @@ model DoseLog {
   timestamp      DateTime   @default(now()) // Se captura automáticamente
   status         DoseStatus @default(TAKEN)
   nfcTagId       String
+  // Identificador que genera la app por cada escaneo: reenviarlo no duplica (RF-04)
+  clientEventId  String?
 
   // Relación con el usuario
   userId String
@@ -33,6 +35,7 @@ model DoseLog {
 
   // Índice compuesto para optimizar las consultas de validación de 1 minuto
   @@index([userId, timestamp])
+  @@unique([userId, clientEventId])
 }
 
 // Estados posibles del escaneo

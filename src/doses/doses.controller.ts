@@ -1,9 +1,21 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  HttpCode,
+  HttpStatus,
+  UseGuards,
+} from '@nestjs/common';
 import {
   CurrentUser,
   type AuthenticatedUser,
 } from '../auth/current-user.decorator';
-import { ApiBearerAuth, ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { DosesService } from './doses.service';
 import { CreateScanDto } from './dto/create-scan.dto';
@@ -27,7 +39,10 @@ export class DosesController {
     description: 'Dosis registrada exitosamente.',
     type: ScanSuccessResponseDto,
   })
-  @ApiResponse({ status: 401, description: 'No autenticado: falta o es inválido el JWT.' })
+  @ApiResponse({
+    status: 401,
+    description: 'No autenticado: falta o es inválido el JWT.',
+  })
   @ApiResponse({
     status: 400,
     description:
@@ -36,6 +51,11 @@ export class DosesController {
   @ApiResponse({
     status: 404,
     description: 'USER_NOT_FOUND: El usuario no existe.',
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      'CLIENT_EVENT_ID_REUSED: el clientEventId ya se usó en un escaneo con otros datos.',
   })
   @ApiResponse({
     status: 409,

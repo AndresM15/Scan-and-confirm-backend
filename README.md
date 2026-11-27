@@ -116,6 +116,24 @@ Las horas van en ISO 8601 (UTC); la app las convierte a la zona horaria del usua
 }
 ```
 
+### Sincronizar escaneos hechos sin conexión (RF-04)
+
+La app guarda cada escaneo en el dispositivo y, al reconectar, envía los pendientes a `POST /doses/scan` del más antiguo al más reciente, cada uno con:
+
+| Campo | Para qué |
+|---|---|
+| `clientTimestamp` | Hora real del escaneo. ISO 8601 completa y con zona horaria (`2026-11-09T13:00:00Z` o `2026-11-09T08:00:00-05:00`). No puede ser futura. |
+| `clientEventId` | UUID generado una sola vez al escanear. Se repite en cada reintento para no duplicar registros. |
+
+Qué hacer con cada pendiente según la respuesta:
+
+| Respuesta | Acción en la app |
+|---|---|
+| `201` o `409` | Quitarlo de la cola (repetir el envío devuelve el mismo resultado). |
+| Sin red o `5xx` | Conservarlo y reintentar. |
+| `401` | Conservarlo, volver a iniciar sesión con **el mismo usuario** y reintentar: la dosis se guarda a nombre del token. |
+| `400` o `422` | Error en los datos: no reintentar sin corregirlos. |
+
 ### Día a día
 
 Después de la primera vez, normalmente solo necesitas:

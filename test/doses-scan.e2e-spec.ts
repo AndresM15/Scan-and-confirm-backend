@@ -22,6 +22,7 @@ type DoseRecord = {
   medicationName: string;
   timestamp: Date;
   status: string;
+  clientEventId?: string;
 };
 
 type DoseWhere = {
@@ -50,6 +51,22 @@ function crearDoseLogEnMemoria(usuarios: string[]) {
 
   return {
     registros,
+    findUnique: jest.fn(
+      async ({
+        where,
+      }: {
+        where: {
+          userId_clientEventId: { userId: string; clientEventId: string };
+        };
+      }) => {
+        const { userId, clientEventId } = where.userId_clientEventId;
+        return (
+          registros.find(
+            (r) => r.userId === userId && r.clientEventId === clientEventId,
+          ) ?? null
+        );
+      },
+    ),
     findFirst: jest.fn(
       async ({
         where,
@@ -111,6 +128,9 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
       .overrideProvider(PrismaService)
       .useValue({
         doseLog,
+        $executeRaw: jest.fn(),
+        $transaction: (work: (tx: unknown) => unknown) =>
+          work({ doseLog, $executeRaw: jest.fn() }),
         user: { findUnique: jest.fn(async () => ({ id: USUARIO_EXISTENTE })) },
       })
       .compile();
@@ -290,6 +310,85 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
         lastDoseTimestamp: ultimaValida.toISOString(),
         medicationName: escaneoValido.medicationName,
       });
+    });
+  });
+
+  describe('sincronización offline (SCRUM-10)', () => {
+    const offline = {
+      ...escaneoValido,
+      clientTimestamp: '2026-11-09T13:00:00.000Z',
+      clientEventId: '3f2b8c1e-9a4d-4e6b-8f21-7c5d0a9b1e34',
+    };
+    const otroEvento = '8a1d5e72-4c3b-4f90-b6a2-1e9d7c4f5a08';
+
+    it('reenviar una toma devuelve la misma respuesta y no duplica', async () => {
+      const primera = await escanear(offline).expect(201);
+      const reenvio = await escanear(offline).expect(201);
+
+      expect(reenvio.body).toEqual(primera.body);
+      expect(doseLog.registros).toHaveLength(1);
+    });
+
+    it('reenviar sin clientTimestamp tampoco genera un falso duplicado', async () => {
+      const sinHora = {
+        ...escaneoValido,
+        clientEventId: offline.clientEventId,
+      };
+      await escanear(sinHora).expect(201);
+      await escanear(sinHora).expect(201);
+
+      expect(doseLog.registros).toHaveLength(1);
+    });
+
+    it('reenviar un duplicado repite el 409 sin contar otro intento', async () => {
+      await escanear(offline).expect(201);
+      const segundo = { ...offline, clientEventId: otroEvento };
+
+      const primero = await escanear(segundo).expect(409);
+      const reenvio = await escanear(segundo).expect(409);
+
+      expect(reenvio.body).toEqual(primero.body);
+      expect(doseLog.registros.map((r) => r.status)).toEqual([
+        'TAKEN',
+        'DUPLICATE_WARNING',
+      ]);
+    });
+
+    it('responde 422 si el clientEventId se reutiliza con otros datos', async () => {
+      await escanear(offline).expect(201);
+
+      const res = await escanear({ ...offline, nfcTagId: 'otro-tag' }).expect(
+        422,
+      );
+
+      expect(res.body.status).toBe('CLIENT_EVENT_ID_REUSED');
+      expect(doseLog.registros).toHaveLength(1);
+    });
+
+    it.each([
+      '2026-11-09',
+      '20261109',
+      '2026-W10',
+      '2026-02-30T10:00:00Z',
+      '2026-11-09T25:00:00Z',
+      '2026-11-09T13:00:00',
+      '2026-11-09 13:00:00Z',
+      'ayer',
+    ])('responde 400 con clientTimestamp %s', async (clientTimestamp) => {
+      await escanear({ ...escaneoValido, clientTimestamp }).expect(400);
+
+      expect(doseLog.create).not.toHaveBeenCalled();
+    });
+
+    it.each(['2026-11-09T13:00Z', '2026-11-09T08:00:00-05:00'])(
+      'acepta clientTimestamp %s',
+      async (clientTimestamp) => {
+        await escanear({ ...escaneoValido, clientTimestamp }).expect(201);
+      },
+    );
+
+    it('responde 400 si clientEventId no es un UUID', async () => {
+      await escanear({ ...escaneoValido, clientEventId: 'abc' }).expect(400);
     });
   });
 

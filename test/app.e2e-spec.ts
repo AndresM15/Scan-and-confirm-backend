@@ -20,6 +20,10 @@ describe('AppController (e2e)', () => {
       findFirst: jest.fn(),
       create: jest.fn(),
     },
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn((work: (tx: unknown) => unknown): unknown =>
+      work(prismaMock),
+    ),
   };
 
   beforeEach(async () => {

@@ -15,9 +15,15 @@ describe('DosesService', () => {
   // Prisma simulado: los tests no tocan la base de datos
   const prismaMock = {
     doseLog: {
+      findUnique: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
     },
+    $executeRaw: jest.fn(),
+    // La transacción se ejecuta sobre el mismo simulado
+    $transaction: jest.fn((work: (tx: unknown) => unknown): unknown =>
+      work(prismaMock),
+    ),
   };
 
   const userId = 'user-123';
@@ -263,6 +269,68 @@ describe('DosesService', () => {
 
       await expect(service.scanDose(userId, scanDto)).rejects.toBe(dbError);
       expect(prismaMock.doseLog.create).not.toHaveBeenCalled();
+    });
+
+    describe('reenvío con clientEventId (SCRUM-10)', () => {
+      const clientEventId = '3f2b8c1e-9a4d-4e6b-8f21-7c5d0a9b1e34';
+      const stored = {
+        id: 'dose-1',
+        userId,
+        ...scanDto,
+        clientEventId,
+        status: 'TAKEN',
+        timestamp: new Date('2026-11-09T13:00:00.000Z'),
+      };
+
+      it('guarda el clientEventId con la toma', async () => {
+        prismaMock.doseLog.findUnique.mockResolvedValue(null);
+        prismaMock.doseLog.findFirst.mockResolvedValue(null);
+        prismaMock.doseLog.create.mockResolvedValue(stored);
+
+        await service.scanDose(userId, { ...scanDto, clientEventId });
+
+        expect(prismaMock.doseLog.create).toHaveBeenCalledWith({
+          data: { userId, ...scanDto, clientEventId },
+        });
+      });
+
+      it('devuelve la toma original sin guardar otro registro', async () => {
+        prismaMock.doseLog.findUnique.mockResolvedValue(stored);
+
+        const result = await service.scanDose(userId, {
+          ...scanDto,
+          clientEventId,
+        });
+
+        expect(result.id).toBe('dose-1');
+        expect(prismaMock.doseLog.create).not.toHaveBeenCalled();
+      });
+
+      it('rechaza con 422 un clientEventId usado con otros datos', async () => {
+        prismaMock.doseLog.findUnique.mockResolvedValue(stored);
+
+        const error = await service
+          .scanDose(userId, {
+            ...scanDto,
+            medicationName: 'Otro',
+            clientEventId,
+          })
+          .catch((e: unknown) => e);
+
+        expect((error as HttpException).getStatus()).toBe(422);
+        expect(prismaMock.doseLog.create).not.toHaveBeenCalled();
+      });
+
+      it('bloquea los escaneos del usuario antes de consultar', async () => {
+        prismaMock.doseLog.findFirst.mockResolvedValue(null);
+        prismaMock.doseLog.create.mockResolvedValue(stored);
+
+        await service.scanDose(userId, scanDto);
+
+        expect(prismaMock.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+          prismaMock.doseLog.findFirst.mock.invocationCallOrder[0],
+        );
+      });
     });
   });
 });

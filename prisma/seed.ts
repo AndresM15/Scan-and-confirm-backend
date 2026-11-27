@@ -1,4 +1,5 @@
 import { DoseStatus, PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -6,18 +7,23 @@ const prisma = new PrismaClient();
 const DEMO_USER_ID = '00000000-0000-4000-8000-000000000001';
 const SECOND_USER_ID = '00000000-0000-4000-8000-000000000002';
 
+// Contraseña de prueba para ambos usuarios demo (solo entorno local)
+const DEMO_PASSWORD = 'Demo1234!';
+
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
 
 async function main() {
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+
   const users = [
-    { id: DEMO_USER_ID, email: 'demo@scan-and-confirm.test', name: 'Usuario Demo' },
-    { id: SECOND_USER_ID, email: 'cuidador@scan-and-confirm.test', name: 'Usuario Cuidador' },
+    { id: DEMO_USER_ID, email: 'demo@scan-and-confirm.test', name: 'Usuario Demo', password: passwordHash },
+    { id: SECOND_USER_ID, email: 'cuidador@scan-and-confirm.test', name: 'Usuario Cuidador', password: passwordHash },
   ];
 
   for (const user of users) {
     await prisma.user.upsert({
       where: { id: user.id },
-      update: { email: user.email, name: user.name },
+      update: { email: user.email, name: user.name, password: user.password },
       create: user,
     });
   }
@@ -42,6 +48,7 @@ async function main() {
 
   console.log(`Seed listo: ${users.length} usuarios y ${doses.length} dosis de ejemplo.`);
   console.log(`userId de prueba: ${DEMO_USER_ID}`);
+  console.log(`Login de prueba: demo@scan-and-confirm.test / ${DEMO_PASSWORD}`);
 }
 
 main()

@@ -7,11 +7,6 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateScanDto {
-  @ApiProperty({ description: 'ID del usuario', example: 'uuid-usuario-123' })
-  @IsString()
-  @IsNotEmpty()
-  userId: string;
-
   @ApiProperty({
     description: 'ID del tag NFC escaneado',
     example: 'nfc-tag-789',

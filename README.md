@@ -43,6 +43,7 @@ npm install
 
 # 3. Crear tu archivo de entorno (no se sube a git)
 cp .env.example .env
+# Define JWT_SECRET en .env (obligatorio), p. ej. con: openssl rand -hex 32
 
 # 4. Levantar PostgreSQL en Docker, aplicar migraciones y cargar datos de prueba
 npm run db:setup
@@ -60,20 +61,31 @@ Cuando arranque verás en consola la URL de Swagger. Con el `PORT` del `.env.exa
 
 ### Probar el endpoint
 
-El seed crea un usuario de prueba con id `00000000-0000-4000-8000-000000000001`.
+`POST /doses/scan` requiere un JWT. Primero inicia sesión con el usuario de prueba del seed (`demo@scan-and-confirm.test` / `Demo1234!`):
+
+```bash
+curl -X POST http://localhost:3000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@scan-and-confirm.test","password":"Demo1234!"}'
+```
+
+Copia el `accessToken` de la respuesta y úsalo en el escaneo (en Swagger, con el botón **Authorize**). La dosis se guarda a nombre del usuario del token; no se envía `userId`.
 
 ```bash
 curl -X POST http://localhost:3000/doses/scan \
+  -H 'Authorization: Bearer <accessToken>' \
   -H 'Content-Type: application/json' \
-  -d '{"userId":"00000000-0000-4000-8000-000000000001","nfcTagId":"nfc-tag-001","medicationName":"Ibuprofeno"}'
+  -d '{"nfcTagId":"nfc-tag-001","medicationName":"Ibuprofeno"}'
 ```
+
+Para crear otra cuenta: `POST /auth/register` con `email`, `password` (mínimo 8 caracteres) y `name` opcional.
 
 | Resultado | Cuándo |
 |---|---|
 | `201` | Dosis registrada (estado `TAKEN`). |
 | `409` `DUPLICATE_WARNING` | Segundo escaneo del mismo usuario/tag/medicamento en menos de 1 minuto. El intento queda guardado con estado `DUPLICATE_WARNING` y la toma original no cambia. |
-| `404` `USER_NOT_FOUND` | El `userId` no existe. |
-| `400` | Falta un dato obligatorio (`userId`, `nfcTagId` o `medicationName`). |
+| `401` | Falta el token, no es válido, venció o su usuario ya no existe. |
+| `400` | Falta un dato obligatorio (`nfcTagId` o `medicationName`) o `clientTimestamp` no es válido. |
 
 ### Día a día
 
@@ -115,6 +127,7 @@ npm run build
 | `Cannot connect to the Docker daemon` / `docker.sock` | Abre Docker Desktop y espera a que inicie. |
 | `port is already allocated` (5433) | Otro programa usa el puerto. Cambia `POSTGRES_PORT` **y** el puerto de `DATABASE_URL` en tu `.env`, y vuelve a correr `npm run db:up`. |
 | `Environment variable not found: DATABASE_URL` | Falta crear el `.env` (paso 3). |
+| `JWT_SECRET no está definido` | Tu `.env` es anterior a la autenticación: copia las variables `JWT_*` de `.env.example`. |
 | `Cannot find module '@prisma/client'` / `PrismaClient` sin exportar | Corre `npx prisma generate`. |
 | `Cannot find module 'class-validator'` | Corre `npm install` (puede que tu rama esté desactualizada: haz `git pull`). |
 | Quiero empezar con la base limpia | `npm run db:reset`. |

@@ -21,8 +21,8 @@ export class DosesService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async scanDose(createScanDto: CreateScanDto) {
-    const { userId, nfcTagId, medicationName, clientTimestamp } = createScanDto;
+  async scanDose(userId: string, createScanDto: CreateScanDto) {
+    const { nfcTagId, medicationName, clientTimestamp } = createScanDto;
 
     // Escaneo hecho sin conexión: se conserva la hora real del dispositivo (RN-03)
     const eventTime = clientTimestamp ? new Date(clientTimestamp) : undefined;

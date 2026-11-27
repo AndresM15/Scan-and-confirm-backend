@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
@@ -77,9 +78,9 @@ function crearDoseLogEnMemoria(usuarios: string[]) {
 describe('POST /doses/scan (e2e) - SCRUM-27', () => {
   let app: INestApplication<App>;
   let doseLog: ReturnType<typeof crearDoseLogEnMemoria>;
+  let token: string;
 
   const escaneoValido = {
-    userId: USUARIO_EXISTENTE,
     nfcTagId: 'nfc-tag-789',
     medicationName: 'Ibuprofeno',
   };
@@ -87,6 +88,7 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
   const escanear = (payload: unknown) =>
     request(app.getHttpServer())
       .post('/doses/scan')
+      .auth(token, { type: 'bearer' })
       .send(payload as object);
 
   beforeEach(async () => {
@@ -96,13 +98,20 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
       imports: [AppModule],
     })
       .overrideProvider(PrismaService)
-      .useValue({ doseLog })
+      .useValue({
+        doseLog,
+        user: { findUnique: jest.fn(async () => ({ id: USUARIO_EXISTENTE })) },
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();
     // Misma configuración que src/main.ts
     app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
     await app.init();
+
+    token = app
+      .get(JwtService, { strict: false })
+      .sign({ sub: USUARIO_EXISTENTE });
   });
 
   afterEach(async () => {
@@ -115,6 +124,7 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
 
       expect(res.body).toMatchObject({
         id: expect.any(String),
+        userId: USUARIO_EXISTENTE,
         ...escaneoValido,
         status: 'TAKEN',
       });
@@ -127,7 +137,10 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
       await escanear(escaneoValido).expect(201);
 
       const { where } = doseLog.findFirst.mock.calls[0][0]!;
-      expect(where).toMatchObject(escaneoValido);
+      expect(where).toMatchObject({
+        userId: USUARIO_EXISTENTE,
+        ...escaneoValido,
+      });
       const desde = where!.timestamp!.gte!.getTime();
       expect(desde).toBeGreaterThanOrEqual(antes - 60000 - 1000);
       expect(desde).toBeLessThanOrEqual(Date.now() - 60000 + 1000);
@@ -136,11 +149,14 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
     it('ignora campos que no están en el contrato', async () => {
       await escanear({
         ...escaneoValido,
+        userId: 'otro-usuario',
         status: 'MANUAL',
         campoExtra: 'no debe guardarse',
       }).expect(201);
 
-      expect(doseLog.create).toHaveBeenCalledWith({ data: escaneoValido });
+      expect(doseLog.create).toHaveBeenCalledWith({
+        data: { userId: USUARIO_EXISTENTE, ...escaneoValido },
+      });
     });
 
     it('permite el mismo tag con otro medicamento', async () => {
@@ -165,6 +181,7 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
     it('permite repetir la dosis cuando ya pasó más de 1 minuto', async () => {
       doseLog.registros.push({
         id: 'dose-anterior',
+        userId: USUARIO_EXISTENTE,
         ...escaneoValido,
         status: 'TAKEN',
         timestamp: new Date(Date.now() - 61000),
@@ -178,22 +195,10 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
   describe('400 - payload inválido', () => {
     const casosInvalidos: [string, unknown][] = [
       ['body vacío', {}],
-      [
-        'falta userId',
-        { nfcTagId: 'nfc-tag-789', medicationName: 'Ibuprofeno' },
-      ],
-      [
-        'falta nfcTagId',
-        { userId: USUARIO_EXISTENTE, medicationName: 'Ibuprofeno' },
-      ],
-      [
-        'falta medicationName',
-        { userId: USUARIO_EXISTENTE, nfcTagId: 'nfc-tag-789' },
-      ],
-      ['userId vacío', { ...escaneoValido, userId: '' }],
+      ['falta nfcTagId', { medicationName: 'Ibuprofeno' }],
+      ['falta medicationName', { nfcTagId: 'nfc-tag-789' }],
       ['nfcTagId vacío', { ...escaneoValido, nfcTagId: '' }],
       ['medicationName vacío', { ...escaneoValido, medicationName: '' }],
-      ['userId numérico', { ...escaneoValido, userId: 123 }],
       ['nfcTagId nulo', { ...escaneoValido, nfcTagId: null }],
       [
         'medicationName como objeto',
@@ -218,7 +223,6 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
 
     it('indica qué campo falló en el mensaje', async () => {
       const res = await escanear({
-        userId: USUARIO_EXISTENTE,
         nfcTagId: 'nfc-tag-789',
       }).expect(400);
 
@@ -228,8 +232,9 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
     it('responde 400 cuando el body no es JSON válido', async () => {
       await request(app.getHttpServer())
         .post('/doses/scan')
+        .auth(token, { type: 'bearer' })
         .set('Content-Type', 'application/json')
-        .send('{"userId": ')
+        .send('{"nfcTagId": ')
         .expect(400);
 
       expect(doseLog.create).not.toHaveBeenCalled();
@@ -265,6 +270,7 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
     it('guarda el intento cuando ya hay una toma de hace segundos', async () => {
       doseLog.registros.push({
         id: 'dose-reciente',
+        userId: USUARIO_EXISTENTE,
         ...escaneoValido,
         status: 'TAKEN',
         timestamp: new Date(Date.now() - 30000),
@@ -294,12 +300,14 @@ describe('POST /doses/scan (e2e) - SCRUM-27', () => {
       doseLog.registros.push(
         {
           id: 'toma',
+          userId: USUARIO_EXISTENTE,
           ...escaneoValido,
           status: 'TAKEN',
           timestamp: new Date(Date.now() - 80000),
         },
         {
           id: 'intento',
+          userId: USUARIO_EXISTENTE,
           ...escaneoValido,
           status: 'DUPLICATE_WARNING',
           timestamp: new Date(Date.now() - 30000),

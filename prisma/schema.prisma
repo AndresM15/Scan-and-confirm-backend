@@ -13,6 +13,7 @@ datasource db {
 model User {
   id        String    @id @default(uuid())
   email     String    @unique
+  password  String // Hash bcrypt, nunca el texto plano
   name      String?
   doses     DoseLog[] // Relación: Un usuario tiene muchas dosis
   createdAt DateTime  @default(now())

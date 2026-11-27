@@ -1,9 +1,16 @@
-import { Controller, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import {
+  CurrentUser,
+  type AuthenticatedUser,
+} from '../auth/current-user.decorator';
+import { ApiBearerAuth, ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { DosesService } from './doses.service';
 import { CreateScanDto } from './dto/create-scan.dto';
 
 @ApiTags('doses')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard)
 @Controller('doses')
 export class DosesController {
   constructor(private readonly dosesService: DosesService) {}
@@ -12,6 +19,7 @@ export class DosesController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Registra el escaneo NFC de un medicamento' })
   @ApiResponse({ status: 201, description: 'Dosis registrada exitosamente.' })
+  @ApiResponse({ status: 401, description: 'No autenticado: falta o es inválido el JWT.' })
   @ApiResponse({
     status: 400,
     description:
@@ -26,7 +34,11 @@ export class DosesController {
     description:
       'DUPLICATE_WARNING: Dosis doble detectada en < 1 minuto. El intento se registra con estado DUPLICATE_WARNING y la toma original no se modifica.',
   })
-  async scanDose(@Body() createScanDto: CreateScanDto) {
-    return this.dosesService.scanDose(createScanDto);
+  async scanDose(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() createScanDto: CreateScanDto,
+  ) {
+    // El dueño de la dosis sale siempre del token, nunca del body
+    return this.dosesService.scanDose(user.id, createScanDto);
   }
 }

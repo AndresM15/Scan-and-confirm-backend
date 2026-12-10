@@ -43,6 +43,7 @@ npm install
 
 # 3. Crear tu archivo de entorno (no se sube a git)
 cp .env.example .env
+# Define JWT_SECRET en .env (obligatorio), p. ej. con: openssl rand -hex 32
 
 # 4. Levantar PostgreSQL en Docker, aplicar migraciones y cargar datos de prueba
 npm run db:setup
@@ -60,20 +61,124 @@ Cuando arranque verás en consola la URL de Swagger. Con el `PORT` del `.env.exa
 
 ### Probar el endpoint
 
-El seed crea un usuario de prueba con id `00000000-0000-4000-8000-000000000001`.
+`POST /doses/scan` requiere un JWT. Primero inicia sesión con el usuario de prueba del seed (`demo@scan-and-confirm.test` / `Demo1234!`):
+
+```bash
+curl -X POST http://localhost:3000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@scan-and-confirm.test","password":"Demo1234!"}'
+```
+
+Copia el `accessToken` de la respuesta y úsalo en el escaneo (en Swagger, con el botón **Authorize**). La dosis se guarda a nombre del usuario del token; no se envía `userId`.
 
 ```bash
 curl -X POST http://localhost:3000/doses/scan \
+  -H 'Authorization: Bearer <accessToken>' \
   -H 'Content-Type: application/json' \
-  -d '{"userId":"00000000-0000-4000-8000-000000000001","nfcTagId":"nfc-tag-001","medicationName":"Ibuprofeno"}'
+  -d '{"nfcTagId":"nfc-tag-001","medicationName":"Ibuprofeno"}'
 ```
+
+Para crear otra cuenta: `POST /auth/register` con `email`, `password` (mínimo 8 caracteres) y `name` opcional.
 
 | Resultado | Cuándo |
 |---|---|
 | `201` | Dosis registrada (estado `TAKEN`). |
 | `409` `DUPLICATE_WARNING` | Segundo escaneo del mismo usuario/tag/medicamento en menos de 1 minuto. El intento queda guardado con estado `DUPLICATE_WARNING` y la toma original no cambia. |
-| `404` `USER_NOT_FOUND` | El `userId` no existe. |
-| `400` | Falta un dato obligatorio (`userId`, `nfcTagId` o `medicationName`). |
+| `401` | Falta el token, no es válido, venció o su usuario ya no existe. |
+| `400` | Falta un dato obligatorio (`nfcTagId` o `medicationName`) o `clientTimestamp` no es válido. |
+
+### Formato de respuesta de `POST /doses/scan`
+
+Las horas van en ISO 8601 (UTC); la app las convierte a la zona horaria del usuario.
+
+`201` (dosis registrada):
+
+```json
+{
+  "id": "10000000-0000-4000-8000-000000000001",
+  "status": "TAKEN",
+  "timestamp": "2026-11-27T13:00:00.000Z",
+  "medicationName": "Ibuprofeno",
+  "nfcTagId": "nfc-tag-001",
+  "userId": "00000000-0000-4000-8000-000000000001"
+}
+```
+
+`409` (doble escaneo). `alertLevel: "RED"` activa la advertencia roja y `lastDoseTimestamp` es la hora de la última toma válida:
+
+```json
+{
+  "status": "DUPLICATE_WARNING",
+  "message": "Advertencia: Escaneo duplicado detectado en menos de 1 minuto",
+  "alertLevel": "RED",
+  "lastDoseTimestamp": "2026-11-27T13:00:00.000Z",
+  "medicationName": "Ibuprofeno"
+}
+```
+
+### Sincronizar escaneos hechos sin conexión (RF-04)
+
+La app guarda cada escaneo en el dispositivo y, al reconectar, envía los pendientes a `POST /doses/scan` del más antiguo al más reciente, cada uno con:
+
+| Campo | Para qué |
+|---|---|
+| `clientTimestamp` | Hora real del escaneo. ISO 8601 completa y con zona horaria (`2026-11-09T13:00:00Z` o `2026-11-09T08:00:00-05:00`). No puede ser futura. |
+| `clientEventId` | UUID generado una sola vez al escanear. Se repite en cada reintento para no duplicar registros. |
+
+Qué hacer con cada pendiente según la respuesta:
+
+| Respuesta | Acción en la app |
+|---|---|
+| `201` o `409` | Quitarlo de la cola (repetir el envío devuelve el mismo resultado). |
+| Sin red o `5xx` | Conservarlo y reintentar. |
+| `401` | Conservarlo, volver a iniciar sesión con **el mismo usuario** y reintentar: la dosis se guarda a nombre del token. |
+| `400` o `422` | Error en los datos: no reintentar sin corregirlos. |
+
+### Última dosis: `GET /doses/last`
+
+Devuelve la toma más reciente (`TAKEN` o `MANUAL`) del usuario del token, según la hora en que se hizo. Los intentos `DUPLICATE_WARNING` no cuentan.
+
+```bash
+curl http://localhost:3000/doses/last -H 'Authorization: Bearer <accessToken>'
+```
+
+```json
+{
+  "medicationName": "Ibuprofeno",
+  "timestamp": "2026-11-27T13:00:00.000Z",
+  "status": "TAKEN"
+}
+```
+
+Si el usuario no tiene tomas responde `404` `NO_DOSES`; sin token, `401`.
+
+### Estado del día: `GET /doses/today`
+
+Devuelve las tomas de hoy del usuario del token, agrupadas por medicamento. "Hoy" va de medianoche a medianoche en la zona horaria enviada en `timeZone` (IANA; por defecto `America/Bogota`). Cuenta las tomas `TAKEN` y `MANUAL`; los intentos `DUPLICATE_WARNING` no.
+
+```bash
+curl 'http://localhost:3000/doses/today?timeZone=America/Bogota' \
+  -H 'Authorization: Bearer <accessToken>'
+```
+
+```json
+{
+  "date": "2026-11-27",
+  "timeZone": "America/Bogota",
+  "medications": [
+    {
+      "medicationName": "Ibuprofeno",
+      "count": 2,
+      "doses": [
+        { "timestamp": "2026-11-27T13:00:00.000Z", "status": "TAKEN" },
+        { "timestamp": "2026-11-28T01:00:00.000Z", "status": "MANUAL" }
+      ]
+    }
+  ]
+}
+```
+
+Sin tomas hoy, `medications` es `[]`. Responde `400` si la zona no es válida y `401` sin token.
 
 ### Día a día
 
@@ -115,6 +220,7 @@ npm run build
 | `Cannot connect to the Docker daemon` / `docker.sock` | Abre Docker Desktop y espera a que inicie. |
 | `port is already allocated` (5433) | Otro programa usa el puerto. Cambia `POSTGRES_PORT` **y** el puerto de `DATABASE_URL` en tu `.env`, y vuelve a correr `npm run db:up`. |
 | `Environment variable not found: DATABASE_URL` | Falta crear el `.env` (paso 3). |
+| `JWT_SECRET no está definido` | Tu `.env` es anterior a la autenticación: copia las variables `JWT_*` de `.env.example`. |
 | `Cannot find module '@prisma/client'` / `PrismaClient` sin exportar | Corre `npx prisma generate`. |
 | `Cannot find module 'class-validator'` | Corre `npm install` (puede que tu rama esté desactualizada: haz `git pull`). |
 | Quiero empezar con la base limpia | `npm run db:reset`. |

@@ -24,6 +24,40 @@
 ## Description
 
 Backend de **Scan & Confirm**: API REST (NestJS + Prisma + PostgreSQL) que registra la toma de un medicamento al escanear un tag NFC y avisa si se escaneó de nuevo en menos de 1 minuto.
+
+## Paquete de entrega (`v1.0.0`)
+
+### Equipo y roles
+| Rol | Integrante |
+|---|---|
+| Producto e Integración | Felipe Tarapues |
+| Backend y Frontend Móvil | Andrés Montoya Ocampo |
+| Datos y Calidad (QA) | Pablo Osorio Valencia |
+
+### Estructura del proyecto
+- `src/auth/`: registro, inicio de sesión y autenticación con JWT (`Passport` + `bcryptjs`).
+- `src/doses/`: lógica de escaneo NFC, prevención de duplicados (ventana de 1 minuto), sincronización offline y consultas (`last`, `today`).
+- `src/prisma/`: módulo y servicio de conexión a Prisma.
+- `prisma/`: esquema (`schema.prisma`), migraciones y `seed.ts`.
+- `test/`: pruebas end-to-end (`jest-e2e.json`).
+
+### Contrato de la API (OpenAPI / Swagger)
+Con el servidor encendido, la documentación interactiva OpenAPI está disponible en **`http://localhost:3000/api/docs`**.
+
+| Método y ruta | Auth | Descripción |
+|---|---|---|
+| `POST /auth/register` | Pública | Registro de usuario nuevo. |
+| `POST /auth/login` | Pública | Inicio de sesión y emisión de `accessToken` JWT. |
+| `POST /doses/scan` | JWT | Registra toma (`201 TAKEN`) o advierte duplicado en < 1 min (`409 DUPLICATE_WARNING`); soporta `clientTimestamp` y `clientEventId` para modo offline. |
+| `GET /doses/last` | JWT | Devuelve la última toma válida (`TAKEN` o `MANUAL`) del usuario. |
+| `GET /doses/today` | JWT | Devuelve las tomas válidas del día agrupadas por medicamento y zona horaria. |
+
+### Backlog pendiente (fuera de `v1.0.0`)
+- `GET /doses/history`: consulta de historial completo paginado/filtrado.
+- `POST /doses/manual`: registro manual de toma sin escaneo NFC.
+- Notificaciones push remotas (fuera del alcance del MVP).
+- Unificación definitiva de `prisma/` dentro de `src/prisma/` (`SCRUM-30`).
+
 ## Cómo ejecutar el proyecto (guía para el equipo)
 
 ### Requisitos

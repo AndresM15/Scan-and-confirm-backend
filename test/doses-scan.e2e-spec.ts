@@ -4,6 +4,10 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import {
+  USUARIO_EXISTENTE,
+  crearDoseLogEnMemoria,
+} from './utils/dose-log-en-memoria';
 
 // SCRUM-27: pruebas e2e de los flujos principales de POST /doses/scan
 // (201 éxito, 400 payload inválido, 409 escaneo duplicado).
@@ -13,66 +17,6 @@ import { PrismaService } from './../src/prisma/prisma.service';
 // comporta como la base: guarda los registros, filtra por usuario, tag,
 // medicamento y ventana de tiempo, y rechaza usuarios inexistentes (P2003).
 // Así `npm run test:e2e` no necesita PostgreSQL.
-
-type DoseRecord = {
-  id: string;
-  userId: string;
-  nfcTagId: string;
-  medicationName: string;
-  timestamp: Date;
-  status: string;
-};
-
-type DoseWhere = {
-  userId?: string;
-  nfcTagId?: string;
-  medicationName?: string;
-  status?: { not?: string };
-  timestamp?: { gte?: Date; lte?: Date };
-};
-
-const USUARIO_EXISTENTE = '00000000-0000-4000-8000-000000000001';
-
-function crearDoseLogEnMemoria(usuarios: string[]) {
-  const registros: DoseRecord[] = [];
-  let secuencia = 0;
-
-  const cumple = (r: DoseRecord, where: DoseWhere = {}) =>
-    (where.userId === undefined || r.userId === where.userId) &&
-    (where.nfcTagId === undefined || r.nfcTagId === where.nfcTagId) &&
-    (where.medicationName === undefined ||
-      r.medicationName === where.medicationName) &&
-    (where.status?.not === undefined || r.status !== where.status.not) &&
-    (where.timestamp?.gte === undefined ||
-      r.timestamp >= where.timestamp.gte) &&
-    (where.timestamp?.lte === undefined || r.timestamp <= where.timestamp.lte);
-
-  return {
-    registros,
-    findFirst: jest.fn(async ({ where }: { where?: DoseWhere } = {}) => {
-      return registros.find((r) => cumple(r, where)) ?? null;
-    }),
-    create: jest.fn(
-      async ({ data }: { data: Partial<DoseRecord> & { userId: string } }) => {
-        // Igual que PostgreSQL: la llave foránea a User falla con P2003
-        if (!usuarios.includes(data.userId)) {
-          throw Object.assign(new Error('Foreign key constraint failed'), {
-            code: 'P2003',
-          });
-        }
-        secuencia += 1;
-        const registro: DoseRecord = {
-          id: `dose-${secuencia}`,
-          status: 'TAKEN',
-          timestamp: new Date(),
-          ...(data as Omit<DoseRecord, 'id' | 'status' | 'timestamp'>),
-        };
-        registros.push(registro);
-        return registro;
-      },
-    ),
-  };
-}
 
 describe('POST /doses/scan (e2e) - SCRUM-27', () => {
   let app: INestApplication<App>;
